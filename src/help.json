@@ -1,0 +1,37 @@
+{
+  "title": "Move Display",
+  "children": [
+    {
+      "title": "Overview",
+      "lines": [
+        "Mirrors this screen",
+        "to an external OLED",
+        "(ESP32) over Wi-Fi.",
+        "",
+        "Click the jog wheel",
+        "to start or stop.",
+        "It keeps running",
+        "after you leave",
+        "the tool, until you",
+        "stop it or reboot."
+      ]
+    },
+    {
+      "title": "Setup",
+      "lines": [
+        "The Move and the",
+        "ESP32 must be on",
+        "the same Wi-Fi.",
+        "",
+        "The ESP32 finds the",
+        "Move as move.local",
+        "(UDP port 7690).",
+        "",
+        "Start also turns on",
+        "Mirror Display;",
+        "Stop restores your",
+        "previous setting."
+      ]
+    }
+  ]
+}

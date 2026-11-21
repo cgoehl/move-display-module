@@ -1,0 +1,13 @@
+{
+  "id": "move-display",
+  "name": "Move Display",
+  "version": "0.1.0",
+  "description": "Mirror the screen to an external ESP32 OLED over Wi-Fi",
+  "author": "cgoehl",
+  "component_type": "tool",
+  "tool_config": {
+    "interactive": true,
+    "skip_file_browser": true,
+    "overtake": false
+  }
+}

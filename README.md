@@ -1,7 +1,7 @@
 # module/: Schwung tool and daemon (Move side)
 
-Daemon done and tested on the PC; tool UI and device packaging follow.
-Design is in:
+Implemented, tested on the PC, **not yet run on a Move** (see the open
+questions in SCHWUNG_INTEGRATION.md section 7). Design is in:
 
 - [../docs/SCHWUNG_INTEGRATION.md](../docs/SCHWUNG_INTEGRATION.md): file
   layout, draft `module.json`, start/stop verbs, device rules, build and
@@ -37,3 +37,12 @@ build/move-display-d --run --source /tmp/frame.bin --control none --state-dir ./
 `--control none` skips the mirror switch check (there is no Schwung control
 segment on a PC). `tools/mdproto.py` is the protocol in Python for such
 tools.
+
+## Build and install on the Move
+
+```sh
+module/scripts/build.sh            # aarch64 static build in docker/podman → module/dist/
+module/scripts/install.sh          # build, stop the daemon, copy to move.local
+```
+
+Then on the Move: Tools → Move Display, click the jog wheel to start.
