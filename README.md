@@ -1,6 +1,7 @@
 # module/: Schwung tool and daemon (Move side)
 
-Not implemented yet. Everything needed to start is in:
+Daemon done and tested on the PC; tool UI and device packaging follow.
+Design is in:
 
 - [../docs/SCHWUNG_INTEGRATION.md](../docs/SCHWUNG_INTEGRATION.md): file
   layout, draft `module.json`, start/stop verbs, device rules, build and
@@ -20,3 +21,19 @@ Build order:
    firmware exists.
 4. `src/ui.js` and `src/module.json`, then the Docker build and on-device
    tests.
+
+## Develop on the PC
+
+```sh
+cd module/daemon
+make test        # protocol round-trip + integration test against the real binary
+
+# Manual: daemon against a plain file, fake client drawing in the terminal
+head -c 1024 /dev/urandom > /tmp/frame.bin
+build/move-display-d --run --source /tmp/frame.bin --control none --state-dir ./state -v
+../tools/fake_client.py 127.0.0.1
+```
+
+`--control none` skips the mirror switch check (there is no Schwung control
+segment on a PC). `tools/mdproto.py` is the protocol in Python for such
+tools.
