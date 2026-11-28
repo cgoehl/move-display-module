@@ -5,8 +5,8 @@
       "title": "Overview",
       "lines": [
         "Mirrors this screen",
-        "to external screens",
-        "(ESP32, Tab5) over",
+        "to a bigger screen",
+        "(M5Stack Tab5) over",
         "Wi-Fi.",
         "",
         "Turn the jog wheel",
@@ -22,10 +22,10 @@
       "title": "Setup",
       "lines": [
         "The Move and the",
-        "ESP32 must be on",
+        "Tab5 must be on",
         "the same Wi-Fi.",
         "",
-        "The ESP32 finds the",
+        "The Tab5 finds the",
         "Move as move.local",
         "(UDP port 7690).",
         "",

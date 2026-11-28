@@ -1,5 +1,5 @@
 /*
- * move-display-d: stream the Move's composited screen to ESP32 clients.
+ * move-display-d: stream the Move's composited screen to Wi-Fi receivers.
  *
  * Reads /dev/shm/schwung-display-live (1024 bytes, read-only mmap), and sends
  * whole frames over UDP to every client that said HELLO recently. The wire

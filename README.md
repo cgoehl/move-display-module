@@ -1,18 +1,30 @@
 # move-display-module
 
-The Move side of [move-display](https://github.com/cgoehl/move-display): a
+Mirror the Ableton Move's screen to a bigger screen over Wi-Fi, with as
+little latency as the link allows. This repo is the Move side: a
 [Schwung](https://github.com/charlesvestal/schwung) tool, **Move Display**,
 and the `move-display-d` daemon it starts. The daemon sends the Move's screen
-over Wi-Fi to the receivers that ask for it:
+to the receivers that ask for it; the receiver is
+[move-display-tab5](https://github.com/cgoehl/move-display-tab5) (M5Stack
+Tab5, full screen).
 
-- [move-display](https://github.com/cgoehl/move-display): ESP32-C3/C6 with a
-  128×64 OLED
-- [move-display-tab5](https://github.com/cgoehl/move-display-tab5): M5Stack
-  Tab5, full screen
+```
+ Ableton Move (Linux, aarch64)                                 Tab5
+ ┌──────────────────────────────────────────────┐           ┌──────────────┐
+ │ MoveOriginal + schwung-shim.so               │           │              │
+ │   composites the final screen every SPI      │           │  UDP :7690   │
+ │   frame (2.9 ms) into                        │           │  FRAME ──►   │
+ │   /dev/shm/schwung-display-live (1024 B)     │           │  scale ──►   │
+ │                    │ mmap, read-only         │   Wi-Fi   │  panel       │
+ │                    ▼                         │◄──HELLO───│              │
+ │ move-display-d  (daemon, SCHED_OTHER, 0-2)  ─┼──FRAME───►│              │
+ │                    ▲ start/stop              │◄───ssh────│ (start only) │
+ │ Tools ▸ Move Display  (Schwung tool module)  │           └──────────────┘
+ └──────────────────────────────────────────────┘
+```
 
-The wire protocol is move-display's
-[docs/PROTOCOL.md](https://github.com/cgoehl/move-display/blob/main/docs/PROTOCOL.md);
-`daemon/protocol.h` implements it. Nothing in Schwung is changed.
+The wire protocol is [docs/PROTOCOL.md](docs/PROTOCOL.md); `daemon/protocol.h`
+implements it. Nothing in Schwung is changed, and nothing starts at boot.
 
 ## Install
 
@@ -91,5 +103,8 @@ rewrites `release.json` on `main`.
 - [docs/SCHWUNG_INTEGRATION.md](docs/SCHWUNG_INTEGRATION.md): everything
   the Move side depends on in Schwung (frame source, mirror switch, tool
   lifecycle, device rules, packaging).
-- [ARCHITECTURE.md](https://github.com/cgoehl/move-display/blob/main/docs/ARCHITECTURE.md)
-  in move-display: why Wi-Fi, UDP and whole frames.
+- [docs/PROTOCOL.md](docs/PROTOCOL.md): the Wi-Fi wire protocol (v1), byte
+  by byte. The contract between the daemon and every receiver.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): why it is built this way:
+  Wi-Fi rather than USB-A MIDI, pixels rather than draw commands, UDP rather
+  than TCP. The latency budget.

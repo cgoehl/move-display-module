@@ -1,24 +1,27 @@
 # CLAUDE.md
 
-The Move side of move-display: a Schwung tool module (`src/`) plus the
-`move-display-d` daemon (`daemon/`, C, aarch64, runs on the Move).
+Mirror the Ableton Move's screen to an external screen over Wi-Fi. This repo
+is the Move side: a Schwung tool module (`src/`) plus the `move-display-d`
+daemon (`daemon/`, C, aarch64, runs on the Move), and the shared docs:
+
+- `docs/PROTOCOL.md`: **the contract** between the daemon and every
+  receiver. Change it first, then `daemon/protocol.h` and the receivers, and
+  bump `version` on any incompatible change.
 
 Related repos (checked out next to this one):
 
-- `../move-display`: the ESP32-C3/C6 receiver and the shared docs.
-  `docs/PROTOCOL.md` there is **the contract**. Change it first, then
-  `daemon/protocol.h` and the receivers, and bump `version` on any
-  incompatible change.
 - `../move-display-tab5`: the M5Stack Tab5 receiver. It copies
-  `daemon/protocol.h` verbatim and runs its interop test against this daemon.
+  `daemon/protocol.h` verbatim and runs its interop tests (UDP and ssh
+  start) against this daemon.
 - `../schwung` (upstream `charlesvestal/schwung`). This project must **not**
   require changes to it.
 
 Read before working:
 
 - `docs/SCHWUNG_INTEGRATION.md`: before touching anything on the Move side.
-- move-display's `docs/ARCHITECTURE.md`: do not reopen USB-A MIDI or
-  draw-command interception without new facts.
+- `docs/ARCHITECTURE.md`: why Wi-Fi, UDP and whole frames. Do not reopen
+  USB-A MIDI or draw-command interception without new facts; both were
+  investigated and rejected for measured reasons.
 
 ## Device rules (from Schwung, non-negotiable)
 

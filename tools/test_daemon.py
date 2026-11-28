@@ -118,7 +118,7 @@ def test_main(tmp):
     check(e.daemon("status") == 0, "--status: running")
     check(e.daemon("start") == 0, "--start again: already running, 0")
 
-    c = Client(e.port, b"esp32-oled")
+    c = Client(e.port, b"tab5-bench")
     c.hello()
     m = c.recv_type(p.FRAME, 0.5)
     check(m is not None and m[5] == bytes(1024), "HELLO from new client gets an immediate frame")
@@ -139,7 +139,7 @@ def test_main(tmp):
 
     with open(os.path.join(e.state, "status.json")) as f:
         st = json.load(f)
-    check(st["source"] == "live" and st["clients"][0]["name"] == "esp32-oled",
+    check(st["source"] == "live" and st["clients"][0]["name"] == "tab5-bench",
           "status.json lists the client")
 
     # Bad datagrams: dropped, never answered.

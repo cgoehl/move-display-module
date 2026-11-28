@@ -11,7 +11,7 @@ a documented module API.
 |---|---|
 | path | `/dev/shm/schwung-display-live` (`SHM_DISPLAY_LIVE` in `src/host/shadow_constants.h`) |
 | size | exactly 1024 bytes, no header |
-| layout | SSD1306 pages, see [PROTOCOL.md](https://github.com/cgoehl/move-display/blob/main/docs/PROTOCOL.md#frame-0x02-move--esp32) (`js_display_pack()` in `src/host/js_display.c`) |
+| layout | SSD1306 pages, see [PROTOCOL.md](PROTOCOL.md#frame-0x02-move--receiver) (`js_display_pack()` in `src/host/js_display.c`) |
 | writer | the shim (`schwung-shim.so` inside MoveOriginal), on the audio thread, once per SPI frame (2.9 ms) |
 | gate | written **only while the mirror switch is on** (`shadow_control->display_mirror`) |
 | lifetime | created with `O_CREAT`, `ftruncate` and never unlinked (`src/host/shadow_shm_util.c`), so it **outlives shim restarts**, and an existing `mmap` stays valid across them |
@@ -97,7 +97,7 @@ daemon/
   test_protocol.c, Makefile  host build and tests (make test)
 tools/
   mdproto.py                 the protocol in Python
-  fake_client.py             stand-in ESP32, draws frames in a terminal
+  fake_client.py             stand-in receiver, draws frames in a terminal
   test_daemon.py             integration test of the real binary
 scripts/
   build.sh                   container cross-compile → dist/move-display-module.tar.gz
@@ -120,7 +120,7 @@ Installed by schwung-manager to
   "id": "move-display",
   "name": "Move Display",
   "version": "0.1.0",
-  "description": "Mirror the screen to an external ESP32 OLED over Wi-Fi",
+  "description": "Mirror the screen to external receivers (Tab5) over Wi-Fi",
   "author": "cgoehl",
   "component_type": "tool",
   "tool_config": {
@@ -219,7 +219,7 @@ The design is move-display-tab5's `docs/SSH_START.md`. The Move side:
  Move Display
  ─────────────────────
 >Daemon     RUNNING
- Clients    1  (esp32-oled)
+ Clients    1  (move-display)
  Mirror     on
  Keys       1  (1 new)
  ─────────────────────
@@ -320,4 +320,4 @@ Schwung's unified log (`touch /data/UserData/schwung/debug_log_on`, then
 - Can user `ableton` (or whoever runs `shadow_ui`) bind UDP 7690 on all
   interfaces? Is any firewall active?
 - Measured end-to-end latency against the budget in
-  [ARCHITECTURE.md](https://github.com/cgoehl/move-display/blob/main/docs/ARCHITECTURE.md).
+  [ARCHITECTURE.md](ARCHITECTURE.md).

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stand-in for the ESP32: says HELLO, draws received frames in the terminal.
+"""Stand-in for a receiver: says HELLO, draws received frames in the terminal.
 
     fake_client.py [host] [--port 7690] [--name fake] [--quiet]
 

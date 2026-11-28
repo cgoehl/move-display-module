@@ -69,9 +69,9 @@ static void test_hello(void)
     CHECK(md_encode_hello(buf, &h, NULL) == 20);
     CHECK(md_decode_header(buf, 20, &out) && out.type == MD_TYPE_HELLO && out.seq == 42);
 
-    CHECK(md_encode_hello(buf, &h, "esp32-oled") == 30);
+    CHECK(md_encode_hello(buf, &h, "tab5-bench") == 30);
     CHECK(md_decode_header(buf, 30, &out));
-    CHECK(memcmp(buf + 20, "esp32-oled", 10) == 0);
+    CHECK(memcmp(buf + 20, "tab5-bench", 10) == 0);
 
     /* Names are truncated to 32 bytes. */
     CHECK(md_encode_hello(buf, &h, "0123456789012345678901234567890123456789") == 52);

@@ -1,6 +1,6 @@
 /*
- * move-display wire protocol v1. The contract is docs/PROTOCOL.md; this
- * file mirrors it. Change PROTOCOL.md first.
+ * move-display wire protocol v1. The contract is move-display-module's
+ * docs/PROTOCOL.md; this file mirrors it. Change PROTOCOL.md first.
  *
  * All integers little-endian, no padding. The structs are packed and every
  * wire size is pinned with _Static_assert. Encode/decode through the helpers
