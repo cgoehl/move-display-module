@@ -2,7 +2,7 @@
   "id": "move-display",
   "name": "Move Display",
   "version": "0.1.0",
-  "description": "Mirror the screen to an external ESP32 OLED over Wi-Fi",
+  "description": "Mirror the screen to external receivers (ESP32 OLED, Tab5) over Wi-Fi",
   "author": "cgoehl",
   "component_type": "tool",
   "tool_config": {

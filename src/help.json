@@ -5,10 +5,12 @@
       "title": "Overview",
       "lines": [
         "Mirrors this screen",
-        "to an external OLED",
-        "(ESP32) over Wi-Fi.",
+        "to external screens",
+        "(ESP32, Tab5) over",
+        "Wi-Fi.",
         "",
-        "Click the jog wheel",
+        "Turn the jog wheel",
+        "to pick a row, click",
         "to start or stop.",
         "It keeps running",
         "after you leave",
@@ -31,6 +33,25 @@
         "Mirror Display;",
         "Stop restores your",
         "previous setting."
+      ]
+    },
+    {
+      "title": "Receiver keys",
+      "lines": [
+        "A Tab5 can start the",
+        "mirror itself. Copy",
+        "its key file",
+        "move-display.key.pub",
+        "into",
+        "move-display/keys/",
+        "(Schwung Manager,",
+        "Files), open this",
+        "tool, click to add.",
+        "",
+        "The key can only",
+        "start the mirror.",
+        "Stop here stays",
+        "stopped until Start."
       ]
     }
   ]

@@ -12,9 +12,21 @@
  *
  * Verbs (used by the Schwung tool through host_system_cmd):
  *   --start    detach, write the pid file, return 0 once listening
+ *   --start --auto
+ *              the same, unless the tool's Stop left the `stopped` file;
+ *              prints started, running, stopped or failed. This is the
+ *              forced command of a receiver's ssh key (docs/SSH_START.md).
  *   --stop     SIGTERM the running daemon, wait up to 1 s
  *   --status   exit 0 if running, 1 if not
  *   --run      run in the foreground (testing)
+ *
+ * Receiver keys (the tool has no directory listing and gets only exit
+ * codes, so the daemon does the file work):
+ *   --keys          write keys.json: key files waiting in keys/, keys added
+ *   --key-add FILE  add keys/FILE to authorized_keys with the forced
+ *                   command, then delete keys/FILE
+ *   --key-remove B64
+ *                   remove the added key with that base64 blob
  */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
@@ -32,6 +44,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <dirent.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -40,6 +53,7 @@
 #define DEFAULT_SOURCE "/dev/shm/schwung-display-live"
 #define DEFAULT_CONTROL "/dev/shm/schwung-control"
 #define DEFAULT_STATE_DIR "/data/UserData/move-display"
+#define DEFAULT_SSH_DIR "/data/UserData/.ssh" /* ableton's home is /data/UserData */
 #define CONTROL_MIRROR_OFFSET 33
 
 #define MAX_CLIENTS 4
@@ -58,8 +72,11 @@ struct options {
     const char *source;
     const char *control; /* NULL: no mirror switch to check */
     const char *state_dir;
+    const char *ssh_dir;
     int port;
     int verbose;
+    int auto_start; /* --auto: honour the `stopped` file */
+    const char *key_arg;
 };
 
 struct client {
@@ -82,7 +99,7 @@ struct daemon {
     const uint8_t *src; /* mmap of the source, or NULL */
     uint64_t next_source_try_us;
 
-    int mirror_on;          /* last value of the mirror switch; 1 if not checked */
+    int mirror_on;          /* mirror switch; 1 if not checked or no segment */
     uint64_t next_mirror_us;
 
     enum source_state state;
@@ -314,13 +331,16 @@ static void check_mirror(struct daemon *d, uint64_t now)
         return;
     d->next_mirror_us = now + MIRROR_CHECK_US;
 
+    /* Only an explicit 0 means off. Without Schwung's shim (a standalone
+     * such as Movy booted directly) the segment does not exist, and the
+     * standalone has its own switch: it stops writing frames. */
     int fd = open(d->opt.control, O_RDONLY);
     if (fd < 0) {
-        d->mirror_on = 0;
+        d->mirror_on = 1;
         return;
     }
     /* pread: reads only what exists, never maps past the end. */
-    d->mirror_on = pread(fd, &v, 1, CONTROL_MIRROR_OFFSET) == 1 && v != 0;
+    d->mirror_on = !(pread(fd, &v, 1, CONTROL_MIRROR_OFFSET) == 1 && v == 0);
     close(fd);
 }
 
@@ -661,6 +681,16 @@ static int run(struct options *opt, int ready_fd)
 
 /* ---------- verbs ---------- */
 
+/* One line in the daemon log from a short-lived verb. */
+static void md_log_to_state(const struct options *opt, const char *msg)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/daemon.log", opt->state_dir);
+    g_log_path = path;
+    md_log("%s", msg);
+    g_log_path = NULL;
+}
+
 static int verb_status(struct options *opt)
 {
     struct daemon d;
@@ -696,11 +726,45 @@ static int verb_stop(struct options *opt)
     return 0;
 }
 
+static int start_detached(struct options *opt);
+
+static int path_exists(const char *path)
+{
+    struct stat st;
+    return stat(path, &st) == 0;
+}
+
+/* --auto prints one word for the receiver that ran it over ssh. */
+static int start_result(const struct options *opt, const char *word, int code)
+{
+    if (opt->auto_start) {
+        printf("%s\n", word);
+        fflush(stdout);
+    }
+    return code;
+}
+
 static int verb_start(struct options *opt)
 {
-    int pfd[2];
+    if (opt->auto_start) {
+        char stopped[512];
+        snprintf(stopped, sizeof stopped, "%s/stopped", opt->state_dir);
+        /* The user pressed Stop in the tool: a receiver must not undo that. */
+        if (path_exists(stopped))
+            return start_result(opt, "stopped", 0);
+    }
     if (verb_status(opt) == 0)
-        return 0; /* already running */
+        return start_result(opt, "running", 0);
+    if (start_detached(opt) != 0)
+        return start_result(opt, "failed", 1);
+    if (opt->auto_start)
+        md_log_to_state(opt, "started by a receiver (ssh)");
+    return start_result(opt, "started", 0);
+}
+
+static int start_detached(struct options *opt)
+{
+    int pfd[2];
     if (pipe(pfd) != 0)
         return 1;
 
@@ -744,21 +808,458 @@ static int verb_start(struct options *opt)
     return (n == 1 && ok == 1) ? 0 : 1;
 }
 
+/* ---------- receiver keys (docs/SSH_START.md section 2) ---------- */
+
+#define KEYS_MAX 16
+#define KEY_FILE_MAX 8192
+#define AUTH_FILE_MAX (64 * 1024)
+#define B64_MAX 1024
+#define AUTO_TAG PROC_NAME " --start --auto"
+
+struct pubkey {
+    char type[32];
+    char b64[B64_MAX];
+    char comment[48];
+};
+
+static const char *const key_types[] = {
+    "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-ed25519",
+    "ssh-rsa", NULL,
+};
+
+static int b64_value(char c)
+{
+    if (c >= 'A' && c <= 'Z')
+        return c - 'A';
+    if (c >= 'a' && c <= 'z')
+        return c - 'a' + 26;
+    if (c >= '0' && c <= '9')
+        return c - '0' + 52;
+    if (c == '+')
+        return 62;
+    if (c == '/')
+        return 63;
+    return -1;
+}
+
+/* Decodes the first `cap` bytes of a base64 string; returns how many, or -1. */
+static int b64_decode_head(const char *s, uint8_t *out, size_t cap)
+{
+    size_t n = 0;
+    uint32_t acc = 0;
+    int bits = 0;
+    for (; *s && *s != '='; s++) {
+        int v = b64_value(*s);
+        if (v < 0)
+            return -1;
+        acc = acc << 6 | (uint32_t)v;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            if (n < cap)
+                out[n++] = (uint8_t)(acc >> bits);
+        }
+    }
+    return (int)n;
+}
+
+/* The blob starts with its own type as an ssh string: a key file that says
+ * "ssh-ed25519" must hold an ed25519 key. */
+static int blob_matches_type(const char *b64, const char *type)
+{
+    uint8_t head[4 + 32];
+    size_t tl = strlen(type);
+    int n = b64_decode_head(b64, head, sizeof head);
+    if (n < (int)(4 + tl))
+        return 0;
+    uint32_t len = (uint32_t)head[0] << 24 | (uint32_t)head[1] << 16 | (uint32_t)head[2] << 8 | head[3];
+    return len == tl && memcmp(head + 4, type, tl) == 0;
+}
+
+/* "type base64 [comment]" with nothing in front: a key file may not bring
+ * its own authorized_keys options. Returns 1 if valid. */
+static int parse_pubkey(const char *line, struct pubkey *k)
+{
+    const char *p = line, *e;
+    size_t n;
+    memset(k, 0, sizeof *k);
+    while (*p == ' ' || *p == '\t')
+        p++;
+    for (e = p; *e && *e != ' ' && *e != '\t'; e++) {
+    }
+    n = (size_t)(e - p);
+    if (n == 0 || n >= sizeof k->type)
+        return 0;
+    memcpy(k->type, p, n);
+    int known = 0;
+    for (int i = 0; key_types[i]; i++)
+        known |= strcmp(k->type, key_types[i]) == 0;
+    if (!known)
+        return 0;
+
+    for (p = e; *p == ' ' || *p == '\t'; p++) {
+    }
+    for (e = p; *e && *e != ' ' && *e != '\t' && *e != '\r' && *e != '\n'; e++) {
+        if (b64_value(*e) < 0 && *e != '=')
+            return 0;
+    }
+    n = (size_t)(e - p);
+    if (n < 16 || n >= sizeof k->b64)
+        return 0;
+    memcpy(k->b64, p, n);
+    if (!blob_matches_type(k->b64, k->type))
+        return 0;
+
+    /* Comment: kept short and harmless (it ends up in JSON and on screen). */
+    for (p = e; *p == ' ' || *p == '\t'; p++) {
+    }
+    size_t j = 0;
+    for (; *p && *p != '\r' && *p != '\n' && j + 1 < sizeof k->comment; p++) {
+        char c = *p;
+        int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                 c == '.' || c == '_' || c == '-' || c == '@';
+        k->comment[j++] = ok ? c : '_';
+    }
+    k->comment[j] = 0;
+    if (!j)
+        strcpy(k->comment, "receiver");
+    return 1;
+}
+
+/* A line this daemon wrote: restrict,command="... move-display-d --start --auto ..." KEY. */
+static int parse_our_line(const char *line, struct pubkey *k)
+{
+    static const char prefix[] = "restrict,command=\"";
+    if (strncmp(line, prefix, sizeof prefix - 1) != 0)
+        return 0;
+    const char *cmd = line + sizeof prefix - 1;
+    const char *q = strchr(cmd, '"');
+    if (!q)
+        return 0;
+    size_t cl = (size_t)(q - cmd);
+    char buf[512];
+    if (cl >= sizeof buf)
+        return 0;
+    memcpy(buf, cmd, cl);
+    buf[cl] = 0;
+    if (!strstr(buf, AUTO_TAG))
+        return 0;
+    return parse_pubkey(q + 1, k);
+}
+
+/* A file into a malloc'd, NUL-terminated buffer; NULL if missing or too big. */
+static char *read_small_file(const char *path, size_t max, size_t *len_out)
+{
+    int fd = open(path, O_RDONLY);
+    if (fd < 0)
+        return NULL;
+    char *buf = malloc(max + 1);
+    size_t n = 0;
+    ssize_t r = 0;
+    while (buf && n <= max && (r = read(fd, buf + n, max + 1 - n)) > 0)
+        n += (size_t)r;
+    close(fd);
+    if (!buf || r < 0 || n > max) {
+        free(buf);
+        return NULL;
+    }
+    buf[n] = 0;
+    if (len_out)
+        *len_out = n;
+    return buf;
+}
+
+/* Only plain names for files in keys/: no paths, no quoting games. */
+static int key_file_name_ok(const char *name)
+{
+    size_t n = strlen(name);
+    if (n < 5 || n > 64 || strcmp(name + n - 4, ".pub") != 0 || name[0] == '.')
+        return 0;
+    for (const char *p = name; *p; p++) {
+        char c = *p;
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+              c == '.' || c == '_' || c == '-'))
+            return 0;
+    }
+    return 1;
+}
+
+/* Characters allowed in the paths repeated in the forced command. */
+static int cmd_path_ok(const char *s)
+{
+    for (; *s; s++) {
+        char c = *s;
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+              c == '.' || c == '_' || c == '-' || c == '/'))
+            return 0;
+    }
+    return 1;
+}
+
+static void auth_path(const struct options *opt, char *buf, size_t cap)
+{
+    snprintf(buf, cap, "%s/authorized_keys", opt->ssh_dir);
+}
+
+/* The forced command: this binary with --start --auto, plus any non-default
+ * option given now (so tests on a PC point at their own files). */
+static int forced_command(const struct options *opt, char *buf, size_t cap)
+{
+    char exe[400];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (n <= 0)
+        return -1;
+    exe[n] = 0;
+    if (!cmd_path_ok(exe))
+        return -1;
+    size_t len = (size_t)snprintf(buf, cap, "%s --start --auto", exe);
+    const char *pairs[][2] = {
+        { "--source", strcmp(opt->source, DEFAULT_SOURCE) ? opt->source : NULL },
+        { "--control", !opt->control ? "none" : strcmp(opt->control, DEFAULT_CONTROL) ? opt->control : NULL },
+        { "--state-dir", strcmp(opt->state_dir, DEFAULT_STATE_DIR) ? opt->state_dir : NULL },
+    };
+    for (size_t i = 0; i < sizeof pairs / sizeof pairs[0]; i++) {
+        if (!pairs[i][1])
+            continue;
+        if (!cmd_path_ok(pairs[i][1]))
+            return -1;
+        len += (size_t)snprintf(buf + len, len < cap ? cap - len : 0, " %s %s", pairs[i][0], pairs[i][1]);
+    }
+    if (opt->port != MD_PORT)
+        len += (size_t)snprintf(buf + len, len < cap ? cap - len : 0, " --port %d", opt->port);
+    return len < cap ? 0 : -1;
+}
+
+/* Our lines in authorized_keys. Returns the count (at most KEYS_MAX). */
+static int read_added(const struct options *opt, struct pubkey *keys)
+{
+    char path[512];
+    auth_path(opt, path, sizeof path);
+    char *text = read_small_file(path, AUTH_FILE_MAX, NULL);
+    int n = 0;
+    if (!text)
+        return 0;
+    for (char *line = strtok(text, "\n"); line && n < KEYS_MAX; line = strtok(NULL, "\n")) {
+        if (parse_our_line(line, &keys[n]))
+            n++;
+    }
+    free(text);
+    return n;
+}
+
+static int key_is_added(const struct options *opt, const struct pubkey *k)
+{
+    struct pubkey added[KEYS_MAX];
+    int n = read_added(opt, added);
+    for (int i = 0; i < n; i++) {
+        if (!strcmp(added[i].b64, k->b64))
+            return 1;
+    }
+    return 0;
+}
+
+/* Rewrites authorized_keys: every line kept unless `drop_b64` matches one of
+ * ours, then `append` (or nothing). Dir 0700, file 0600, owned like the home. */
+static int rewrite_auth(const struct options *opt, const char *drop_b64, const char *append)
+{
+    char path[512], tmp[600];
+    struct stat home;
+    char parent[512];
+    size_t len = 0;
+
+    snprintf(parent, sizeof parent, "%s", opt->ssh_dir);
+    char *slash = strrchr(parent, '/');
+    if (slash && slash != parent)
+        *slash = 0;
+    if (stat(parent, &home) != 0)
+        return -1;
+    if (mkdir(opt->ssh_dir, 0700) != 0 && errno != EEXIST)
+        return -1;
+
+    auth_path(opt, path, sizeof path);
+    snprintf(tmp, sizeof tmp, "%s.move-display.tmp", path);
+    char *old = read_small_file(path, AUTH_FILE_MAX, &len);
+    if (!old && path_exists(path))
+        return -1; /* too big or unreadable: do not lose it */
+
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) {
+        free(old);
+        return -1;
+    }
+    FILE *f = fdopen(fd, "w");
+    int err = !f;
+    if (f && old) {
+        char *p = old;
+        while (*p) {
+            char *nl = strchr(p, '\n');
+            size_t ll = nl ? (size_t)(nl - p) : strlen(p);
+            char save = p[ll];
+            struct pubkey k;
+            p[ll] = 0;
+            int drop = drop_b64 && parse_our_line(p, &k) && !strcmp(k.b64, drop_b64);
+            if (!drop && ll > 0)
+                err |= fprintf(f, "%s\n", p) < 0;
+            p[ll] = save;
+            p += ll + (nl ? 1 : 0);
+        }
+    }
+    if (f && append)
+        err |= fprintf(f, "%s\n", append) < 0;
+    free(old);
+    if (f) {
+        err |= fflush(f) != 0 || fsync(fileno(f)) != 0;
+        err |= fclose(f) != 0;
+    }
+    /* Running as root (as Schwung Manager does): sshd's StrictModes wants
+     * the user's files owned by the user. */
+    if (!err && geteuid() == 0) {
+        err |= chown(opt->ssh_dir, home.st_uid, home.st_gid) != 0;
+        err |= chown(tmp, home.st_uid, home.st_gid) != 0;
+    }
+    err |= chmod(opt->ssh_dir, 0700) != 0;
+    if (err || rename(tmp, path) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    return 0;
+}
+
+static void json_str(FILE *f, const char *s)
+{
+    /* Inputs are already restricted to safe characters; this is a guard. */
+    fputc('"', f);
+    for (; *s; s++)
+        fputc((*s == '"' || *s == '\\' || (unsigned char)*s < 0x20) ? '?' : *s, f);
+    fputc('"', f);
+}
+
+static int key_file_path(const struct options *opt, const char *name, char *buf, size_t cap)
+{
+    return (size_t)snprintf(buf, cap, "%s/keys/%s", opt->state_dir, name) < cap ? 0 : -1;
+}
+
+/* keys.json: {"pending":[{"file","name","ok"}],"added":[{"name","key"}]} */
+static int verb_keys(const struct options *opt)
+{
+    char dir[512], json[512], tmp[600];
+    struct pubkey added[KEYS_MAX];
+    int n_added = read_added(opt, added);
+
+    snprintf(dir, sizeof dir, "%s/keys", opt->state_dir);
+    ensure_dir(dir);
+    snprintf(json, sizeof json, "%s/keys.json", opt->state_dir);
+    snprintf(tmp, sizeof tmp, "%s.tmp", json);
+    FILE *f = fopen(tmp, "w");
+    if (!f)
+        return 1;
+    fprintf(f, "{\"pending\":[");
+    DIR *dp = opendir(dir);
+    int first = 1, count = 0;
+    struct dirent *de;
+    while (dp && (de = readdir(dp)) && count < KEYS_MAX) {
+        char path[600];
+        struct pubkey k;
+        if (!key_file_name_ok(de->d_name) || key_file_path(opt, de->d_name, path, sizeof path))
+            continue;
+        char *text = read_small_file(path, KEY_FILE_MAX, NULL);
+        int ok = text && parse_pubkey(text, &k);
+        free(text);
+        fprintf(f, "%s{\"file\":", first ? "" : ",");
+        json_str(f, de->d_name);
+        fprintf(f, ",\"name\":");
+        json_str(f, ok ? k.comment : "");
+        fprintf(f, ",\"ok\":%s,\"added\":%s}", ok ? "true" : "false",
+                ok && key_is_added(opt, &k) ? "true" : "false");
+        first = 0;
+        count++;
+    }
+    if (dp)
+        closedir(dp);
+    fprintf(f, "],\"added\":[");
+    for (int i = 0; i < n_added; i++) {
+        fprintf(f, "%s{\"name\":", i ? "," : "");
+        json_str(f, added[i].comment);
+        fprintf(f, ",\"key\":");
+        json_str(f, added[i].b64);
+        fprintf(f, "}");
+    }
+    fprintf(f, "]}\n");
+    if (fclose(f) != 0 || rename(tmp, json) != 0) {
+        unlink(tmp);
+        return 1;
+    }
+    return 0;
+}
+
+/* Exit: 0 added (or was already), 1 error, 3 not a public key, 4 no such file. */
+static int verb_key_add(const struct options *opt)
+{
+    char path[600], cmd[1024], line[2200];
+    struct pubkey k;
+    if (!key_file_name_ok(opt->key_arg) || key_file_path(opt, opt->key_arg, path, sizeof path))
+        return 4;
+    char *text = read_small_file(path, KEY_FILE_MAX, NULL);
+    if (!text)
+        return path_exists(path) ? 3 : 4;
+    int ok = parse_pubkey(text, &k);
+    free(text);
+    if (!ok)
+        return 3;
+    if (!key_is_added(opt, &k)) {
+        if (forced_command(opt, cmd, sizeof cmd) != 0)
+            return 1;
+        snprintf(line, sizeof line, "restrict,command=\"%s\" %s %s %s", cmd, k.type, k.b64, k.comment);
+        if (rewrite_auth(opt, NULL, line) != 0)
+            return 1;
+        char msg[128];
+        snprintf(msg, sizeof msg, "receiver key added: %s", k.comment);
+        md_log_to_state(opt, msg);
+    }
+    unlink(path);
+    verb_keys(opt);
+    return 0;
+}
+
+/* Exit: 0 removed, 1 error, 4 not found. */
+static int verb_key_remove(const struct options *opt)
+{
+    struct pubkey added[KEYS_MAX];
+    int n = read_added(opt, added), found = -1;
+    for (int i = 0; i < n; i++) {
+        if (!strcmp(added[i].b64, opt->key_arg))
+            found = i;
+    }
+    if (found < 0)
+        return 4;
+    if (rewrite_auth(opt, opt->key_arg, NULL) != 0)
+        return 1;
+    char msg[128];
+    snprintf(msg, sizeof msg, "receiver key removed: %s", added[found].comment);
+    md_log_to_state(opt, msg);
+    verb_keys(opt);
+    return 0;
+}
+
 static void usage(FILE *f)
 {
     fprintf(f,
-            "usage: " PROC_NAME " --start|--stop|--status|--run [options]\n"
+            "usage: " PROC_NAME " --start [--auto]|--stop|--status|--run [options]\n"
+            "       " PROC_NAME " --keys|--key-add FILE|--key-remove BASE64 [options]\n"
             "  --source PATH     frame source (default " DEFAULT_SOURCE ")\n"
             "  --control PATH    Schwung control segment, or 'none' (default " DEFAULT_CONTROL ")\n"
-            "  --state-dir DIR   pid, status and log (default " DEFAULT_STATE_DIR ")\n"
+            "  --state-dir DIR   pid, status, log, keys/ (default " DEFAULT_STATE_DIR ")\n"
+            "  --ssh-dir DIR     where authorized_keys is (default " DEFAULT_SSH_DIR ")\n"
             "  --port N          UDP port (default %d)\n"
+            "  --auto            with --start: do nothing if the tool's Stop left 'stopped'\n"
             "  -v                verbose (log every hello; with --run also to stderr)\n",
             MD_PORT);
 }
 
 int main(int argc, char **argv)
 {
-    struct options opt = { DEFAULT_SOURCE, DEFAULT_CONTROL, DEFAULT_STATE_DIR, MD_PORT, 0 };
+    struct options opt = { DEFAULT_SOURCE, DEFAULT_CONTROL, DEFAULT_STATE_DIR, DEFAULT_SSH_DIR,
+                           MD_PORT, 0, 0, NULL };
     const char *verb = NULL;
 
     for (int i = 1; i < argc; i++) {
@@ -767,6 +1268,15 @@ int main(int argc, char **argv)
         if (!strcmp(a, "--start") || !strcmp(a, "--stop") || !strcmp(a, "--status") ||
             !strcmp(a, "--run")) {
             verb = a + 2;
+        } else if (!strcmp(a, "--keys")) {
+            verb = a + 2;
+        } else if ((!strcmp(a, "--key-add") || !strcmp(a, "--key-remove")) && has_val) {
+            verb = a + 2;
+            opt.key_arg = argv[++i];
+        } else if (!strcmp(a, "--auto")) {
+            opt.auto_start = 1;
+        } else if (!strcmp(a, "--ssh-dir") && has_val) {
+            opt.ssh_dir = argv[++i];
         } else if (!strcmp(a, "--source") && has_val) {
             opt.source = argv[++i];
         } else if (!strcmp(a, "--control") && has_val) {
@@ -801,6 +1311,12 @@ int main(int argc, char **argv)
     }
     if (!strcmp(verb, "start"))
         return verb_start(&opt);
+    if (!strcmp(verb, "keys"))
+        return verb_keys(&opt);
+    if (!strcmp(verb, "key-add"))
+        return verb_key_add(&opt);
+    if (!strcmp(verb, "key-remove"))
+        return verb_key_remove(&opt);
     if (verb_status(&opt) == 0) {
         fprintf(stderr, PROC_NAME " is already running\n");
         return 1;

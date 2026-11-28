@@ -61,6 +61,18 @@ leaves the user's saved setting alone, and a reboot cleans up anything left
 over. The daemon only **reads** offset 33, to set `SOURCE_STALE` and send
 STATUS `NO_SOURCE`; it never writes the control segment.
 
+Only an explicit **0** at offset 33 means "off". If the control segment does
+not exist (or is shorter than 34 bytes), the daemon treats the switch as on:
+booted straight into a standalone such as Movy, Schwung's shim never runs,
+so there is no control segment, but `movy-host` still writes
+`/dev/shm/schwung-display-live` (and stops writing it when its own Mirror
+Display setting in `features.json` is off). Under Schwung the segment always
+exists, so nothing changes there.
+
+A daemon started over ssh by a receiver (section 3, "Receiver keys") does
+not switch Mirror Display on; only the tool's Start does. With Mirror
+Display off under Schwung, the receiver shows "no source".
+
 The switch also enables Schwung's audio capture for the web mirror
 (`schwung_shim.c:174`). That is a small extra cost on the audio thread while
 the mirror is on; it is not ours to change.
@@ -160,17 +172,63 @@ Leaving the tool does not stop the daemon. The screen keeps mirroring while
 you use the Move normally, which is the point. Stop is explicit (the tool's
 Stop button), or it happens at reboot.
 
-### Tool screen (sketch)
+### Receiver keys: the Tab5 starts the daemon over ssh
+
+The design is move-display-tab5's `docs/SSH_START.md`. The Move side:
+
+- A receiver's public key goes into **`ableton`'s own**
+  `/data/UserData/.ssh/authorized_keys` (never `/data/authorized_keys`,
+  which applies to root too), as
+
+  ```
+  restrict,command="/data/UserData/schwung/modules/tools/move-display/move-display-d --start --auto" ecdsa-sha2-nistp256 AAAA… move-display-tab5
+  ```
+
+  so the key can start the daemon and nothing else: no shell, no pty, no
+  forwarding, and the command the client sends is ignored.
+- `--start --auto` prints one word for the receiver: `started`, `running`,
+  `stopped` or `failed` (exit 1 only for `failed`).
+- **Stop stays stopped.** The tool's Stop writes
+  `/data/UserData/move-display/stopped` before stopping; its Start removes
+  it. `--auto` does nothing while the file exists (also across reboots).
+  Plain `--start` (the tool) ignores it.
+- Adding: copy the `.pub` into `/data/UserData/move-display/keys/` (Schwung
+  Manager's file browser, `:7700/files`). The tool asks "New receiver key"
+  and on a jog click runs `--key-add FILE`, which validates the file (one
+  `type base64 [comment]` line, no options of its own, the blob's type
+  matching the line's), writes the line above (`.ssh` mode 700, the file
+  600, other lines kept, written atomically; chowned to the home's owner
+  when run as root), and deletes the file from `keys/`. By hand:
+  `scripts/add-receiver-key.sh KEY.pub [host]`.
+- Listing and removing: `--keys` writes `keys.json` (`pending`: files in
+  `keys/`; `added`: our lines in `authorized_keys`), which the tool reads,
+  since `host_system_cmd` returns only an exit code and there is no
+  directory listing in the JS API. `--key-remove BASE64` deletes the line
+  with that key. Only lines carrying the `--start --auto` forced command
+  are listed or removed; other keys are never touched.
+
+| verb | exit codes |
+|---|---|
+| `--keys` | 0, 1 cannot write `keys.json` |
+| `--key-add FILE` | 0 added (or already there), 1 write error, 3 not a public key, 4 no such file / bad name |
+| `--key-remove BASE64` | 0 removed, 1 write error, 4 not one of ours |
+
+### Tool screen
 
 ```
  Move Display
  ─────────────────────
- Daemon     RUNNING
+>Daemon     RUNNING
  Clients    1  (esp32-oled)
  Mirror     on
+ Keys       1  (1 new)
  ─────────────────────
- Jog: start/stop   Back: exit
+ Click: stop     Back: exit
 ```
+
+Jog turn selects Daemon or Keys; click starts/stops or opens the key list
+(`+` a waiting key: click adds it; an added key: click asks to remove it).
+A key waiting in `keys/` is offered on its own page when the tool opens.
 
 The client count and name can come from a small status file the daemon
 rewrites (on change only) in its state directory, read with
@@ -187,6 +245,9 @@ repo):
   - `/data/UserData/move-display/status.json` (rewritten on change only)
   - `/data/UserData/move-display/daemon.log` (rare lines only, size-capped;
     it is eMMC)
+  - `/data/UserData/move-display/stopped` (left by the tool's Stop)
+  - `/data/UserData/move-display/keys/` (receiver keys waiting to be
+    added) and `keys.json`
 
   That directory is outside the module folder, so a module update does not
   wipe it.
@@ -242,6 +303,8 @@ ssh ableton@move.local
 xxd /dev/shm/schwung-display-live | head        # source alive? (mirror switch on?)
 xxd -s 33 -l 1 /dev/shm/schwung-control         # mirror switch byte
 cat /data/UserData/move-display/status.json
+cat /data/UserData/.ssh/authorized_keys          # receiver keys
+grep -E 'receiver|ssh' /data/UserData/move-display/daemon.log
 ```
 
 Schwung's unified log (`touch /data/UserData/schwung/debug_log_on`, then

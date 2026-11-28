@@ -35,6 +35,25 @@ or reboot. The tool screen lists the receivers that are connected.
 Start switches on Schwung's Mirror Display for the session; Stop restores
 the previous setting.
 
+### Receiver keys (Tab5)
+
+A Tab5 can start the daemon itself over ssh, so the mirror comes up when
+you switch the Tab5 on, also when the Move booted straight into a
+standalone such as Movy. It needs its key added once:
+
+1. The Tab5 writes `move-display.key.pub` to its SD card on first boot.
+2. Copy that file with Schwung Manager's file browser
+   (`http://move.local:7700/files`) into `/data/UserData/move-display/keys/`.
+3. Open Tools → **Move Display**: it shows **New receiver key**; click to
+   add it.
+
+The key can only start the daemon (`restrict` plus a forced command in
+`ableton`'s `authorized_keys`). Stop in the tool stays stopped: the Tab5
+does not restart the daemon until you press Start again. Keys → select a key
+→ click removes it. From a PC: `scripts/add-receiver-key.sh
+move-display.key.pub`. Details: move-display-tab5's
+[docs/SSH_START.md](https://github.com/cgoehl/move-display-tab5/blob/main/docs/SSH_START.md).
+
 ## Develop on the PC
 
 ```sh
@@ -46,8 +65,10 @@ daemon/build/move-display-d --run --source frame.bin --control none --state-dir 
 tools/fake_client.py 127.0.0.1
 ```
 
-`--control none` skips the mirror switch check (there is no Schwung control
-segment on a PC). `tools/mdproto.py` is the protocol in Python for such
+`--control none` skips the mirror switch check. A missing control segment
+counts as "on" anyway (no Schwung shim, e.g. Movy booted directly); only an
+explicit 0 at offset 33 means off. The integration test also runs a
+throwaway `sshd` (if installed) to check the receiver key's forced command. `tools/mdproto.py` is the protocol in Python for such
 tools.
 
 ## Build and deploy
@@ -55,6 +76,7 @@ tools.
 ```sh
 scripts/build.sh      # aarch64 static build in docker/podman → dist/move-display-module.tar.gz
 scripts/install.sh    # build, stop the daemon, copy to ableton@move.local
+scripts/add-receiver-key.sh KEY.pub   # add a receiver's ssh key on the Move
 ```
 
 ## Release

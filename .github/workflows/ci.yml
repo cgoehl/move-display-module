@@ -9,5 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: sshd for the receiver-key test
+        run: sudo apt-get install -y --no-install-recommends openssh-server
       - name: Protocol test and integration test against the real binary
         run: make -C daemon test
