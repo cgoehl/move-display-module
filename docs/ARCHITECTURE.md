@@ -19,7 +19,7 @@ MIDI or USB.
 3. **Tool module (this repo, `src/`).** A Schwung tool, listed under Tools,
    that starts and stops the daemon, switches on Schwung's mirror switch,
    and adds or removes the receivers' ssh keys. There is no autostart.
-4. **Receiver: [move-display-tab5](https://github.com/cgoehl/move-display-tab5).**
+4. **Receiver: [move-display-esp](https://github.com/cgoehl/move-display-esp)** (the M5Stack Tab5 first).
    Joins Wi-Fi, says hello to the Move and draws every frame it receives,
    scaled to its panel. When the daemon does not answer, it starts it over
    ssh (`docs/SSH_START.md` there).
@@ -104,7 +104,7 @@ sync with the sound.
 
 - Start at boot on the Move. Not needed: a receiver may start the daemon on
   demand over ssh, with a key that can only run `move-display-d --start
-  --auto` (the Tab5 does, see move-display-tab5's `docs/SSH_START.md`). That
+  --auto` (the Tab5 does, see move-display-esp's `docs/SSH_START.md`). That
   works however the Move was booted, including straight into a standalone
   like Movy, which publishes its screen to the same segment.
 - Sending input from the receiver back to the Move (see PROTOCOL.md, "Ideas

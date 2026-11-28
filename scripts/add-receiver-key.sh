@@ -1,7 +1,7 @@
 #!/bin/sh
 # Adds a receiver's public key (e.g. the Tab5's move-display.key.pub) to the
 # Move, the same way the tool does: into ableton's authorized_keys, limited
-# to starting the daemon (docs/SSH_START.md in move-display-tab5).
+# to starting the daemon (docs/SSH_START.md in move-display-esp).
 #   scripts/add-receiver-key.sh KEY.pub [host]     (host default: move.local)
 set -eu
 

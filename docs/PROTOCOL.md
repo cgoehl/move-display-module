@@ -4,7 +4,7 @@ Transport: **UDP**. The daemon listens on **port 7690** on the Move (all
 interfaces). A receiver (client) sends from any port; the daemon replies to
 the source address and port of the HELLO. The daemon is `daemon/` in this
 repo; `daemon/protocol.h` implements this document, and receivers copy that
-header verbatim (move-display-tab5's `core/protocol.h`).
+header verbatim (move-display-esp's `core/protocol.h`).
 
 Port 7690 is not used by Schwung (it uses 7681 for display-server and 7700
 for schwung-manager). If it ever collides, make it configurable on both sides.
@@ -140,5 +140,5 @@ into the existing layouts.
 - Page-diff frames (a bitmask of changed pages plus only those pages). Not
   needed at Wi-Fi bandwidth.
 - Input from the receiver back to the Move (touch on the Tab5). Blocked by
-  the "only read Schwung's shared memory" rule; see move-display-tab5's
+  the "only read Schwung's shared memory" rule; see move-display-esp's
   `docs/CONCEPT.md`, "Touch".

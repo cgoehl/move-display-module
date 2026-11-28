@@ -10,7 +10,8 @@ daemon (`daemon/`, C, aarch64, runs on the Move), and the shared docs:
 
 Related repos (checked out next to this one):
 
-- `../move-display-tab5`: the M5Stack Tab5 receiver. It copies
+- `../move-display-esp`: the receiver firmware (ESP-IDF; boards behind a
+  HAL, the M5Stack Tab5 first). It copies
   `daemon/protocol.h` verbatim and runs its interop tests (UDP and ssh
   start) against this daemon.
 - `../schwung` (upstream `charlesvestal/schwung`). This project must **not**

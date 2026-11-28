@@ -174,7 +174,7 @@ Stop button), or it happens at reboot.
 
 ### Receiver keys: the Tab5 starts the daemon over ssh
 
-The design is move-display-tab5's `docs/SSH_START.md`. The Move side:
+The design is move-display-esp's `docs/SSH_START.md`. The Move side:
 
 - A receiver's public key goes into **`ableton`'s own**
   `/data/UserData/.ssh/authorized_keys` (never `/data/authorized_keys`,

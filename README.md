@@ -4,9 +4,9 @@ Mirror the Ableton Move's screen to a bigger screen over Wi-Fi, with as
 little latency as the link allows. This repo is the Move side: a
 [Schwung](https://github.com/charlesvestal/schwung) tool, **Move Display**,
 and the `move-display-d` daemon it starts. The daemon sends the Move's screen
-to the receivers that ask for it; the receiver is
-[move-display-tab5](https://github.com/cgoehl/move-display-tab5) (M5Stack
-Tab5, full screen).
+to the receivers that ask for it:
+[move-display-esp](https://github.com/cgoehl/move-display-esp), ESP-IDF
+firmware for receiver boards (the M5Stack Tab5, full screen).
 
 ```
  Ableton Move (Linux, aarch64)                                 Tab5
@@ -85,8 +85,8 @@ To check it from the PC: `ssh -i /path/to/card/move-display.key
 ableton@move.local` prints `started`, `running` or `stopped`. Stop in the
 tool stays stopped: the Tab5 does not restart the daemon until you press
 Start again. Keys → select a key → click removes it. Details:
-move-display-tab5's
-[docs/SSH_START.md](https://github.com/cgoehl/move-display-tab5/blob/main/docs/SSH_START.md).
+move-display-esp's
+[docs/SSH_START.md](https://github.com/cgoehl/move-display-esp/blob/main/docs/SSH_START.md).
 
 ## Develop on the PC
 
