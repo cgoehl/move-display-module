@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the Schwung module: dist/move-display/ and dist/move-display-module.tar.gz
-# (paths relative to module/). Cross-compiles in a container (docker or podman)
+# (paths relative to the repo root). Cross-compiles in a container (docker or podman)
 # unless an aarch64 cross gcc is already on PATH (as inside the container).
 set -eu
 
@@ -37,4 +37,4 @@ chmod 755 "$OUT/move-display-d"
 cp src/module.json src/ui.js src/help.json "$OUT/"
 
 tar -C dist -czf "dist/$ID-module.tar.gz" "$ID"
-echo "Tarball: module/dist/$ID-module.tar.gz"
+echo "Tarball: dist/$ID-module.tar.gz"

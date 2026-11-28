@@ -1,0 +1,56 @@
+name: Release
+
+# Schwung's external-module pattern (Schwung BUILDING.md). release.json lives
+# at the root (schwung-manager fetches it from
+# raw.githubusercontent.com/<repo>/main/).
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify version match
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          MODULE_VERSION=$(jq -r .version src/module.json)
+          if [ "$TAG_VERSION" != "$MODULE_VERSION" ]; then
+            echo "Tag $TAG_VERSION does not match src/module.json $MODULE_VERSION" >&2
+            exit 1
+          fi
+
+      - name: Test on host
+        run: make -C daemon test
+
+      - name: Build (aarch64, in Docker)
+        run: CONTAINER_ENGINE=docker scripts/build.sh
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/move-display-module.tar.gz
+
+      - name: Update release.json on main
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          git fetch origin main
+          git checkout -f main
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          cat > release.json << EOF
+          {
+            "version": "${VERSION}",
+            "download_url": "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/move-display-module.tar.gz"
+          }
+          EOF
+          git add release.json
+          git commit -m "chore: update release.json for ${{ github.ref_name }}" || echo "No changes"
+          git push origin main
