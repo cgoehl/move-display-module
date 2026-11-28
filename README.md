@@ -53,17 +53,39 @@ A Tab5 can start the daemon itself over ssh, so the mirror comes up when
 you switch the Tab5 on, also when the Move booted straight into a
 standalone such as Movy. It needs its key added once:
 
-1. The Tab5 writes `move-display.key.pub` to its SD card on first boot.
-2. Copy that file with Schwung Manager's file browser
-   (`http://move.local:7700/files`) into `/data/UserData/move-display/keys/`.
-3. Open Tools → **Move Display**: it shows **New receiver key**; click to
-   add it.
+The Tab5 writes `move-display.key.pub` to its SD card on first boot. Add
+that file (the `.pub`, never `move-display.key`, which is the private key)
+in one of two ways:
 
-The key can only start the daemon (`restrict` plus a forced command in
-`ableton`'s `authorized_keys`). Stop in the tool stays stopped: the Tab5
-does not restart the daemon until you press Start again. Keys → select a key
-→ click removes it. From a PC: `scripts/add-receiver-key.sh
-move-display.key.pub`. Details: move-display-tab5's
+- **On the Move:** copy it with Schwung Manager's file browser
+  (`http://move.local:7700/files`) into `/data/UserData/move-display/keys/`,
+  then open Tools → **Move Display**: it shows **New receiver key**; click
+  to add it.
+- **From a PC with ssh access to the Move** (Schwung's installation set that
+  up): put the Tab5's SD card into the PC and run, with the path to the
+  file on the card,
+
+  ```sh
+  scripts/add-receiver-key.sh /path/to/card/move-display.key.pub [move.local]
+  ```
+
+  or, without a clone of this repo,
+
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/cgoehl/move-display-module/main/scripts/add-receiver-key.sh \
+      | sh -s -- /path/to/card/move-display.key.pub
+  ```
+
+  It copies the file to the Move as `ableton` and adds it the way the tool
+  does. It needs the module installed.
+
+The Tab5 tries again within 60 s (or reset it). The key can only start the
+daemon (`restrict` plus a forced command in `ableton`'s `authorized_keys`).
+To check it from the PC: `ssh -i /path/to/card/move-display.key
+ableton@move.local` prints `started`, `running` or `stopped`. Stop in the
+tool stays stopped: the Tab5 does not restart the daemon until you press
+Start again. Keys → select a key → click removes it. Details:
+move-display-tab5's
 [docs/SSH_START.md](https://github.com/cgoehl/move-display-tab5/blob/main/docs/SSH_START.md).
 
 ## Develop on the PC
